@@ -1,0 +1,47 @@
+{
+  "name": "@lnflash/bridge-mcp",
+  "version": "0.1.0",
+  "description": "MCP server for Bridge.xyz stablecoin infrastructure API",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "bridge-mcp": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "dev": "tsc -w",
+    "prepare": "npm run build"
+  },
+  "keywords": [
+    "mcp",
+    "bridge",
+    "bridge.xyz",
+    "stablecoin",
+    "payments",
+    "crypto",
+    "fiat",
+    "model-context-protocol"
+  ],
+  "author": "LN Flash",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lnflash/bridge-mcp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/lnflash/bridge-mcp/issues"
+  },
+  "homepage": "https://github.com/lnflash/bridge-mcp#readme",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "zod": "^3.22.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.3.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
