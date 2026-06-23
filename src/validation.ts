@@ -15,6 +15,22 @@ const positiveAmount = z
   .regex(/^\d+(\.\d+)?$/, "Amount must be a positive number")
   .refine((value) => Number(value) > 0, "Amount must be greater than 0");
 
+// Lowercase currency/asset code (e.g. usd, eur, usdc, usdb, eurc). Permissive
+// enough not to reject valid Bridge currencies, strict enough to block garbage
+// flowing into a money-movement request.
+const currencyCode = z
+  .string()
+  .regex(/^[a-z]{3,5}$/, "Currency must be a 3-5 letter lowercase code");
+
+// Fee percentage as a decimal string, bounded to [0, 100].
+const percentString = z
+  .string()
+  .regex(/^\d+(\.\d+)?$/, "Percentage must be a number")
+  .refine(
+    (value) => Number(value) >= 0 && Number(value) <= 100,
+    "Percentage must be between 0 and 100",
+  );
+
 export const idempotencyKeySchema = optionalNonEmptyString;
 
 const addressSchema = z
@@ -60,7 +76,7 @@ export const createVirtualAccountArgsSchema = z.object({
   destination_chain: z.enum(["solana", "ethereum", "polygon", "base"]),
   destination_address: optionalNonEmptyString,
   bridge_wallet_id: optionalNonEmptyString,
-  developer_fee_percent: optionalNonEmptyString,
+  developer_fee_percent: percentString.optional(),
   idempotency_key: idempotencyKeySchema,
 });
 
@@ -81,7 +97,7 @@ export const createTransferArgsSchema = z.object({
     "base",
     "bridge_wallet",
   ]),
-  source_currency: nonEmptyString,
+  source_currency: currencyCode,
   source_address: optionalNonEmptyString,
   source_external_account_id: optionalNonEmptyString,
   source_bridge_wallet_id: optionalNonEmptyString,
@@ -97,12 +113,12 @@ export const createTransferArgsSchema = z.object({
     "base",
     "bridge_wallet",
   ]),
-  destination_currency: nonEmptyString,
+  destination_currency: currencyCode,
   destination_address: optionalNonEmptyString,
   destination_external_account_id: optionalNonEmptyString,
   destination_bridge_wallet_id: optionalNonEmptyString,
   developer_fee: positiveAmount.optional(),
-  developer_fee_percent: optionalNonEmptyString,
+  developer_fee_percent: percentString.optional(),
   dry_run: z.boolean().optional(),
   idempotency_key: idempotencyKeySchema,
 });

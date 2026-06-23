@@ -8,6 +8,9 @@ export interface BridgeConfig {
   baseUrl?: string;
 }
 
+// Per-request timeout (ms) for all Bridge API calls.
+const REQUEST_TIMEOUT_MS = 30_000;
+
 export interface Customer {
   id: string;
   type: "individual" | "business";
@@ -265,6 +268,26 @@ export class BridgeClient {
   constructor(config: BridgeConfig) {
     this.apiKey = config.apiKey;
     this.baseUrl = config.baseUrl || "https://api.bridge.xyz/v0";
+    this.validateBaseUrl(this.baseUrl);
+  }
+
+  // The API key is sent as a header on every request, so the base URL must be
+  // HTTPS (or localhost for dev) — otherwise a misconfigured/hostile value would
+  // exfiltrate the key in plaintext or to an attacker-controlled host.
+  private validateBaseUrl(url: string): void {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      throw new Error(`Invalid BRIDGE_BASE_URL: ${url}`);
+    }
+    const isLocal =
+      parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+    if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLocal)) {
+      throw new Error(
+        `BRIDGE_BASE_URL must use https:// (got ${parsed.protocol}//${parsed.hostname})`,
+      );
+    }
   }
 
   private encodePathParam(value: string): string {
@@ -291,6 +314,11 @@ export class BridgeClient {
       method,
       headers,
       body: body ? JSON.stringify(body) : undefined,
+      // Never follow redirects (the key-bearing request must not be replayed to
+      // another host) and bound the request so a hung connection can't stall the
+      // single-process MCP server forever.
+      redirect: "manual",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
 
     const responseData = await response.json().catch(() => null);

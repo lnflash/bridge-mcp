@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 
-import { randomUUID } from "crypto";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
@@ -27,6 +26,8 @@ import {
   createWebhookArgsSchema,
   createWebhookRequestFromArgs,
 } from "./validation.js";
+import { resolveIdempotencyKey } from "./idempotency.js";
+import { redactSensitive } from "./redact.js";
 
 const API_KEY = process.env.BRIDGE_API_KEY;
 const BASE_URL = process.env.BRIDGE_BASE_URL;
@@ -44,12 +45,10 @@ const client = new BridgeClient({
 const idempotencyKeyToolProperty = {
   type: "string",
   description:
-    "Optional idempotency key for safe retries. Generated automatically when omitted.",
+    "Optional idempotency key for safe retries. When omitted, a key is derived " +
+    "deterministically from the request, so retrying the same logical request " +
+    "is safe and will not duplicate the operation.",
 };
-
-function idempotencyKey(input?: string): string {
-  return input ?? randomUUID();
-}
 
 const customerIdArgsSchema = z.object({ customer_id: z.string().min(1) });
 const walletIdArgsSchema = customerIdArgsSchema.extend({
@@ -547,190 +546,196 @@ const tools: Tool[] = [
   },
 ];
 
+async function dispatch(
+  name: string,
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  switch (name) {
+    case "bridge_create_customer": {
+      const parsedArgs = createCustomerArgsSchema.parse(args);
+      const data = createCustomerRequestFromArgs(parsedArgs);
+      return client.createCustomer(
+        data,
+        resolveIdempotencyKey(parsedArgs.idempotency_key, data),
+      );
+    }
+
+    case "bridge_get_customer": {
+      const parsedArgs = customerIdArgsSchema.parse(args);
+      return client.getCustomer(parsedArgs.customer_id);
+    }
+
+    case "bridge_list_customers": {
+      const parsedArgs = listArgsSchema.parse(args);
+      return client.listCustomers(parsedArgs.cursor, parsedArgs.limit);
+    }
+
+    case "bridge_create_wallet": {
+      const parsedArgs = createWalletArgsSchema.parse(args);
+      const data = createWalletRequestFromArgs(parsedArgs);
+      return client.createWallet(
+        parsedArgs.customer_id,
+        data,
+        resolveIdempotencyKey(parsedArgs.idempotency_key, {
+          customerId: parsedArgs.customer_id,
+          data,
+        }),
+      );
+    }
+
+    case "bridge_get_wallet": {
+      const parsedArgs = walletIdArgsSchema.parse(args);
+      return client.getWallet(parsedArgs.customer_id, parsedArgs.wallet_id);
+    }
+
+    case "bridge_list_wallets": {
+      const parsedArgs = customerIdArgsSchema.parse(args);
+      return client.listWallets(parsedArgs.customer_id);
+    }
+
+    case "bridge_create_virtual_account": {
+      const parsedArgs = createVirtualAccountArgsSchema.parse(args);
+      const data = createVirtualAccountRequestFromArgs(parsedArgs);
+      return client.createVirtualAccount(
+        parsedArgs.customer_id,
+        data,
+        resolveIdempotencyKey(parsedArgs.idempotency_key, {
+          customerId: parsedArgs.customer_id,
+          data,
+        }),
+      );
+    }
+
+    case "bridge_get_virtual_account": {
+      const parsedArgs = virtualAccountIdArgsSchema.parse(args);
+      return client.getVirtualAccount(
+        parsedArgs.customer_id,
+        parsedArgs.virtual_account_id,
+      );
+    }
+
+    case "bridge_list_virtual_accounts": {
+      const parsedArgs = customerIdArgsSchema.parse(args);
+      return client.listVirtualAccounts(parsedArgs.customer_id);
+    }
+
+    case "bridge_create_transfer": {
+      const parsedArgs = createTransferArgsSchema.parse(args);
+      const data = createTransferRequestFromArgs(parsedArgs);
+      return client.createTransfer(
+        data,
+        resolveIdempotencyKey(parsedArgs.idempotency_key, data),
+      );
+    }
+
+    case "bridge_get_transfer": {
+      const parsedArgs = transferIdArgsSchema.parse(args);
+      return client.getTransfer(parsedArgs.transfer_id);
+    }
+
+    case "bridge_list_transfers": {
+      const parsedArgs = listArgsSchema.parse(args);
+      return client.listTransfers(
+        parsedArgs.customer_id,
+        parsedArgs.cursor,
+        parsedArgs.limit,
+      );
+    }
+
+    case "bridge_create_external_account": {
+      const parsedArgs = createExternalAccountArgsSchema.parse(args);
+      const data = createExternalAccountRequestFromArgs(parsedArgs);
+      return client.createExternalAccount(
+        parsedArgs.customer_id,
+        data,
+        resolveIdempotencyKey(parsedArgs.idempotency_key, {
+          customerId: parsedArgs.customer_id,
+          data,
+        }),
+      );
+    }
+
+    case "bridge_get_external_account": {
+      const parsedArgs = externalAccountIdArgsSchema.parse(args);
+      return client.getExternalAccount(
+        parsedArgs.customer_id,
+        parsedArgs.external_account_id,
+      );
+    }
+
+    case "bridge_list_external_accounts": {
+      const parsedArgs = customerIdArgsSchema.parse(args);
+      return client.listExternalAccounts(parsedArgs.customer_id);
+    }
+
+    case "bridge_create_webhook": {
+      const parsedArgs = createWebhookArgsSchema.parse(args);
+      const data = createWebhookRequestFromArgs(parsedArgs);
+      return client.createWebhook(
+        data,
+        resolveIdempotencyKey(parsedArgs.idempotency_key, data),
+      );
+    }
+
+    case "bridge_list_webhooks": {
+      return client.listWebhooks();
+    }
+
+    case "bridge_get_exchange_rates": {
+      return client.getExchangeRates();
+    }
+
+    default:
+      throw new Error(`Unknown tool: ${name}`);
+  }
+}
+
 async function handleToolCall(
   name: string,
   args: Record<string, unknown>,
-): Promise<string> {
+): Promise<{ text: string; isError: boolean }> {
   try {
-    switch (name) {
-      case "bridge_create_customer": {
-        const parsedArgs = createCustomerArgsSchema.parse(args);
-        const data = createCustomerRequestFromArgs(parsedArgs);
-        const result = await client.createCustomer(
-          data,
-          idempotencyKey(parsedArgs.idempotency_key),
-        );
-        return JSON.stringify(result, null, 2);
-      }
-
-      case "bridge_get_customer": {
-        const parsedArgs = customerIdArgsSchema.parse(args);
-        const result = await client.getCustomer(parsedArgs.customer_id);
-        return JSON.stringify(result, null, 2);
-      }
-
-      case "bridge_list_customers": {
-        const parsedArgs = listArgsSchema.parse(args);
-        const result = await client.listCustomers(
-          parsedArgs.cursor,
-          parsedArgs.limit,
-        );
-        return JSON.stringify(result, null, 2);
-      }
-
-      case "bridge_create_wallet": {
-        const parsedArgs = createWalletArgsSchema.parse(args);
-        const data = createWalletRequestFromArgs(parsedArgs);
-        const result = await client.createWallet(
-          parsedArgs.customer_id,
-          data,
-          idempotencyKey(parsedArgs.idempotency_key),
-        );
-        return JSON.stringify(result, null, 2);
-      }
-
-      case "bridge_get_wallet": {
-        const parsedArgs = walletIdArgsSchema.parse(args);
-        const result = await client.getWallet(
-          parsedArgs.customer_id,
-          parsedArgs.wallet_id,
-        );
-        return JSON.stringify(result, null, 2);
-      }
-
-      case "bridge_list_wallets": {
-        const parsedArgs = customerIdArgsSchema.parse(args);
-        const result = await client.listWallets(parsedArgs.customer_id);
-        return JSON.stringify(result, null, 2);
-      }
-
-      case "bridge_create_virtual_account": {
-        const parsedArgs = createVirtualAccountArgsSchema.parse(args);
-        const data = createVirtualAccountRequestFromArgs(parsedArgs);
-        const result = await client.createVirtualAccount(
-          parsedArgs.customer_id,
-          data,
-          idempotencyKey(parsedArgs.idempotency_key),
-        );
-        return JSON.stringify(result, null, 2);
-      }
-
-      case "bridge_get_virtual_account": {
-        const parsedArgs = virtualAccountIdArgsSchema.parse(args);
-        const result = await client.getVirtualAccount(
-          parsedArgs.customer_id,
-          parsedArgs.virtual_account_id,
-        );
-        return JSON.stringify(result, null, 2);
-      }
-
-      case "bridge_list_virtual_accounts": {
-        const parsedArgs = customerIdArgsSchema.parse(args);
-        const result = await client.listVirtualAccounts(parsedArgs.customer_id);
-        return JSON.stringify(result, null, 2);
-      }
-
-      case "bridge_create_transfer": {
-        const parsedArgs = createTransferArgsSchema.parse(args);
-        const data = createTransferRequestFromArgs(parsedArgs);
-        const result = await client.createTransfer(
-          data,
-          idempotencyKey(parsedArgs.idempotency_key),
-        );
-        return JSON.stringify(result, null, 2);
-      }
-
-      case "bridge_get_transfer": {
-        const parsedArgs = transferIdArgsSchema.parse(args);
-        const result = await client.getTransfer(parsedArgs.transfer_id);
-        return JSON.stringify(result, null, 2);
-      }
-
-      case "bridge_list_transfers": {
-        const parsedArgs = listArgsSchema.parse(args);
-        const result = await client.listTransfers(
-          parsedArgs.customer_id,
-          parsedArgs.cursor,
-          parsedArgs.limit,
-        );
-        return JSON.stringify(result, null, 2);
-      }
-
-      case "bridge_create_external_account": {
-        const parsedArgs = createExternalAccountArgsSchema.parse(args);
-        const data = createExternalAccountRequestFromArgs(parsedArgs);
-        const result = await client.createExternalAccount(
-          parsedArgs.customer_id,
-          data,
-          idempotencyKey(parsedArgs.idempotency_key),
-        );
-        return JSON.stringify(result, null, 2);
-      }
-
-      case "bridge_get_external_account": {
-        const parsedArgs = externalAccountIdArgsSchema.parse(args);
-        const result = await client.getExternalAccount(
-          parsedArgs.customer_id,
-          parsedArgs.external_account_id,
-        );
-        return JSON.stringify(result, null, 2);
-      }
-
-      case "bridge_list_external_accounts": {
-        const parsedArgs = customerIdArgsSchema.parse(args);
-        const result = await client.listExternalAccounts(parsedArgs.customer_id);
-        return JSON.stringify(result, null, 2);
-      }
-
-      case "bridge_create_webhook": {
-        const parsedArgs = createWebhookArgsSchema.parse(args);
-        const data = createWebhookRequestFromArgs(parsedArgs);
-        const result = await client.createWebhook(
-          data,
-          idempotencyKey(parsedArgs.idempotency_key),
-        );
-        return JSON.stringify(result, null, 2);
-      }
-
-      case "bridge_list_webhooks": {
-        const result = await client.listWebhooks();
-        return JSON.stringify(result, null, 2);
-      }
-
-      case "bridge_get_exchange_rates": {
-        const result = await client.getExchangeRates();
-        return JSON.stringify(result, null, 2);
-      }
-
-      default:
-        throw new Error(`Unknown tool: ${name}`);
-    }
+    const result = await dispatch(name, args);
+    return {
+      text: JSON.stringify(redactSensitive(result), null, 2),
+      isError: false,
+    };
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return JSON.stringify(
-        {
-          error: true,
-          message: "Invalid tool arguments",
-          issues: error.issues,
-        },
-        null,
-        2,
-      );
+      return {
+        text: JSON.stringify(
+          { error: true, message: "Invalid tool arguments", issues: error.issues },
+          null,
+          2,
+        ),
+        isError: true,
+      };
     }
 
     if (error instanceof BridgeApiError) {
-      return JSON.stringify(
-        {
-          error: true,
-          message: error.message,
-          statusCode: error.statusCode,
-          response: error.response,
-        },
-        null,
-        2,
-      );
+      return {
+        text: JSON.stringify(
+          {
+            error: true,
+            message: error.message,
+            statusCode: error.statusCode,
+            response: redactSensitive(error.response),
+          },
+          null,
+          2,
+        ),
+        isError: true,
+      };
     }
-    throw error;
+
+    // Network failures, timeouts, unknown tools, or bugs: never re-throw — that
+    // would surface as a raw JSON-RPC protocol error (or crash the process).
+    // Return a structured tool error so the model can read and recover.
+    const message = error instanceof Error ? error.message : "Unknown error";
+    return {
+      text: JSON.stringify({ error: true, message }, null, 2),
+      isError: true,
+    };
   }
 }
 
@@ -752,9 +757,13 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
 
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const { name, arguments: args } = request.params;
-  const result = await handleToolCall(name, args as Record<string, unknown>);
+  const { text, isError } = await handleToolCall(
+    name,
+    (args ?? {}) as Record<string, unknown>,
+  );
   return {
-    content: [{ type: "text", text: result }],
+    content: [{ type: "text", text }],
+    isError,
   };
 });
 
@@ -763,6 +772,11 @@ async function main() {
   await server.connect(transport);
   console.error("Bridge MCP server running on stdio");
 }
+
+// Keep the long-lived stdio server alive if a stray promise rejects.
+process.on("unhandledRejection", (reason) => {
+  console.error("Unhandled rejection:", reason);
+});
 
 main().catch((error) => {
   console.error("Fatal error:", error);
