@@ -267,6 +267,10 @@ export class BridgeClient {
     this.baseUrl = config.baseUrl || "https://api.bridge.xyz/v0";
   }
 
+  private encodePathParam(value: string): string {
+    return encodeURIComponent(value);
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -312,7 +316,10 @@ export class BridgeClient {
   }
 
   async getCustomer(customerId: string): Promise<Customer> {
-    return this.request<Customer>("GET", `/customers/${customerId}`);
+    return this.request<Customer>(
+      "GET",
+      `/customers/${this.encodePathParam(customerId)}`,
+    );
   }
 
   async listCustomers(
@@ -335,7 +342,7 @@ export class BridgeClient {
   ): Promise<Wallet> {
     return this.request<Wallet>(
       "POST",
-      `/customers/${customerId}/wallets`,
+      `/customers/${this.encodePathParam(customerId)}/wallets`,
       data,
       idempotencyKey,
     );
@@ -344,14 +351,14 @@ export class BridgeClient {
   async getWallet(customerId: string, walletId: string): Promise<Wallet> {
     return this.request<Wallet>(
       "GET",
-      `/customers/${customerId}/wallets/${walletId}`,
+      `/customers/${this.encodePathParam(customerId)}/wallets/${this.encodePathParam(walletId)}`,
     );
   }
 
   async listWallets(customerId: string): Promise<ListResponse<Wallet>> {
     return this.request<ListResponse<Wallet>>(
       "GET",
-      `/customers/${customerId}/wallets`,
+      `/customers/${this.encodePathParam(customerId)}/wallets`,
     );
   }
 
@@ -364,7 +371,7 @@ export class BridgeClient {
   ): Promise<VirtualAccount> {
     return this.request<VirtualAccount>(
       "POST",
-      `/customers/${customerId}/virtual_accounts`,
+      `/customers/${this.encodePathParam(customerId)}/virtual_accounts`,
       data,
       idempotencyKey,
     );
@@ -376,7 +383,7 @@ export class BridgeClient {
   ): Promise<VirtualAccount> {
     return this.request<VirtualAccount>(
       "GET",
-      `/customers/${customerId}/virtual_accounts/${virtualAccountId}`,
+      `/customers/${this.encodePathParam(customerId)}/virtual_accounts/${this.encodePathParam(virtualAccountId)}`,
     );
   }
 
@@ -385,7 +392,7 @@ export class BridgeClient {
   ): Promise<ListResponse<VirtualAccount>> {
     return this.request<ListResponse<VirtualAccount>>(
       "GET",
-      `/customers/${customerId}/virtual_accounts`,
+      `/customers/${this.encodePathParam(customerId)}/virtual_accounts`,
     );
   }
 
@@ -399,7 +406,10 @@ export class BridgeClient {
   }
 
   async getTransfer(transferId: string): Promise<Transfer> {
-    return this.request<Transfer>("GET", `/transfers/${transferId}`);
+    return this.request<Transfer>(
+      "GET",
+      `/transfers/${this.encodePathParam(transferId)}`,
+    );
   }
 
   async listTransfers(
@@ -424,7 +434,7 @@ export class BridgeClient {
   ): Promise<ExternalAccount> {
     return this.request<ExternalAccount>(
       "POST",
-      `/customers/${customerId}/external_accounts`,
+      `/customers/${this.encodePathParam(customerId)}/external_accounts`,
       data,
       idempotencyKey,
     );
@@ -436,7 +446,7 @@ export class BridgeClient {
   ): Promise<ExternalAccount> {
     return this.request<ExternalAccount>(
       "GET",
-      `/customers/${customerId}/external_accounts/${externalAccountId}`,
+      `/customers/${this.encodePathParam(customerId)}/external_accounts/${this.encodePathParam(externalAccountId)}`,
     );
   }
 
@@ -445,7 +455,7 @@ export class BridgeClient {
   ): Promise<ListResponse<ExternalAccount>> {
     return this.request<ListResponse<ExternalAccount>>(
       "GET",
-      `/customers/${customerId}/external_accounts`,
+      `/customers/${this.encodePathParam(customerId)}/external_accounts`,
     );
   }
 
@@ -459,7 +469,10 @@ export class BridgeClient {
   }
 
   async getWebhook(webhookId: string): Promise<Webhook> {
-    return this.request<Webhook>("GET", `/webhooks/${webhookId}`);
+    return this.request<Webhook>(
+      "GET",
+      `/webhooks/${this.encodePathParam(webhookId)}`,
+    );
   }
 
   async listWebhooks(): Promise<ListResponse<Webhook>> {
@@ -467,19 +480,30 @@ export class BridgeClient {
   }
 
   async enableWebhook(webhookId: string): Promise<Webhook> {
-    return this.request<Webhook>("PUT", `/webhooks/${webhookId}`, {
-      status: "active",
-    });
+    return this.request<Webhook>(
+      "PUT",
+      `/webhooks/${this.encodePathParam(webhookId)}`,
+      {
+        status: "active",
+      },
+    );
   }
 
   async disableWebhook(webhookId: string): Promise<Webhook> {
-    return this.request<Webhook>("PUT", `/webhooks/${webhookId}`, {
-      status: "disabled",
-    });
+    return this.request<Webhook>(
+      "PUT",
+      `/webhooks/${this.encodePathParam(webhookId)}`,
+      {
+        status: "disabled",
+      },
+    );
   }
 
   async deleteWebhook(webhookId: string): Promise<void> {
-    await this.request<void>("DELETE", `/webhooks/${webhookId}`);
+    await this.request<void>(
+      "DELETE",
+      `/webhooks/${this.encodePathParam(webhookId)}`,
+    );
   }
 
   // ============ Exchange Rates ============
